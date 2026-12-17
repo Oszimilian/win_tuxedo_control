@@ -411,11 +411,15 @@ public sealed class MainForm : Form
         _trayIconHandle = h;
     }
 
-    private void RestoreFromTray()
+    public void RestoreFromTray()
     {
+        if (_closing)
+            return;
         Show();
-        WindowState = FormWindowState.Normal;
+        if (WindowState == FormWindowState.Minimized)
+            WindowState = FormWindowState.Normal;
         Activate();
+        BringToFront();
     }
 
     protected override void OnResize(EventArgs e)

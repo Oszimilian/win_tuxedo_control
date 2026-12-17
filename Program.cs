@@ -9,7 +9,12 @@ internal static class Program
     [DllImport("kernel32.dll")]
     private static extern bool AttachConsole(int pid);
 
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
+
     private const string GuiMutexName = @"Global\TuxFan.Gui";
+    /// <summary>Set by a second start: the running instance shows its window.</summary>
+    private const string ShowEventName = @"Global\TuxFan.Show";
 
     private static bool GuiRunning()
     {
@@ -42,9 +47,21 @@ internal static class Program
         using var guiMutex = new Mutex(true, GuiMutexName, out bool first);
         if (!first)
         {
-            MessageBox.Show("TuxFan läuft bereits (siehe Infobereich).", "TuxFan", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return 1;
+            // already running (maybe hidden in the tray): bring its window to the front instead
+            try
+            {
+                using var show = EventWaitHandle.OpenExisting(ShowEventName);
+                AllowSetForegroundWindow(-1);
+                show.Set();
+                return 0;
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("TuxFan läuft bereits (siehe Infobereich).", "TuxFan", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 1;
+            }
         }
+        using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         UniwillEc ec;
         FanHardware hw;
         try
@@ -80,7 +97,14 @@ internal static class Program
             Application.Exit();
         };
 
-        Application.Run(new MainForm(ctl));
+        var form = new MainForm(ctl);
+        var wait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) =>
+        {
+            if (form.IsHandleCreated && !form.IsDisposed)
+                form.BeginInvoke(form.RestoreFromTray);
+        }, null, Timeout.Infinite, executeOnlyOnce: false);
+        Application.Run(form);
+        wait.Unregister(null);
         ec.Dispose();
         msr?.Dispose();
         return 0;
